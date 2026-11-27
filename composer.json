@@ -1,0 +1,30 @@
+{
+  "name": "presentkim/chunkloader",
+  "description": "Load the chunk you want all the time! A chunk loader plugin for axolotl-pm/PocketMine-MP",
+  "type": "project",
+  "license": "LGPL-3.0-or-later",
+  "require": {
+    "php": "^8.4"
+  },
+  "require-dev": {
+    "axolotl-pm/pocketmine-mp": "^5.51",
+    "phpunit/phpunit": "^12.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "blugin\\chunkloader\\": "src/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "blugin\\chunkloader\\tests\\": "tests/"
+    }
+  },
+  "scripts": {
+    "test": "phpunit",
+    "build": "@php -d phar.readonly=0 build/build-plugin.php"
+  },
+  "config": {
+    "sort-packages": true
+  }
+}

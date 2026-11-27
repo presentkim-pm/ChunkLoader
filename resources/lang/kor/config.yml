@@ -1,11 +1,16 @@
 # ChunkLoader 플러그인을 위한 고급 설정 파일
 # 이 설정들 중 일부는 안전하지만, 또 다른 것들은 잘못 수정했을 경우 서버에 오류가 발생할 수 있습니다
 # 새로운 설정/기본은 이 파일을 업그레이드할 때 자동으로 나타나지 않습니다
+# 명령어의 권한은 plugin.yml 에 선언되어 있습니다 (chunkloader.cmd, chunkloader.cmd.<하위 명령어>, 기본값: op)
 
 settings:
   #다중 언어 설정
   #가능한 언어: eng, kor
   language: "kor"
+
+  #등록된 청크 주변에 플레이어가 없어도 청크를 틱할지 여부 (작물 성장, 랜덤 틱 등)
+  #서버는 주변 8개의 청크가 모두 로드되고 생성되어 있을 때만 청크를 틱합니다
+  tick-chunks: false
 
 
 command:
@@ -13,30 +18,22 @@ command:
   #원하는대로 수정할 수 있습니다
   name: "chunkloader"
 
-  #메인 명령어의 권한
-  #원하는대로 수정할 수 있습니다
-  permission: "op"
-
   #메인 명령어의 별칭들
   #원하는대로 추가, 수정, 삭제할 수 있습니다
   aliases: ["cl", "chunkload"]
 
   children:
     #하위 명령어들의 설정
-    #메인 명령어 설정과 동일합니다
+    #메인 명령어 설정과 같습니다
     register:
       name: "Register"
       aliases: ["r", "add"]
-      permission: "op"
     unregister:
       name: "Unregister"
       aliases: ["u", "remove"]
-      permission: "op"
     clear:
       name: "Clear"
       aliases: ["c"]
-      permission: "op"
     list:
       name: "List"
       aliases: ["l"]
-      permission: "op"
