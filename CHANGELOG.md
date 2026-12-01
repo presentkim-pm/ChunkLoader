@@ -1,5 +1,33 @@
 # Changelog
 
+## 4.1.0 (2026-12-01)
+
+### ⚠️ Breaking changes
+- The messages are now per player (the language of the player's client; the server language for the console) and come from
+  `resources/locale/<lang>.ini` inside the plugin ([libmultilingual](https://github.com/presentkim-pm/libmultilingual)).
+  The `lang/<lang>/lang.ini` files in the data folder are no longer read, so edits of them are lost; the `lang/` folder
+  can be deleted. `settings.language` of `config.yml` is ignored.
+- The per-language `config.yml` is merged into one `resources/config.yml`. An existing `config.yml` keeps working as
+  it is (`settings.tick-chunks` and `command.*` are read as before); the new `feedback-sound` key defaults to `true`
+  when missing. The comments of a config created before are not updated.
+- The invalid argument messages of the command are the ones of [libcommand](https://github.com/presentkim-pm/libcommand),
+  and a wrong command shows `Usage: ...`. The arguments are checked by type: `x`/`z` must be integers, `world` must be a
+  loaded world, `page` must be at least 1.
+- `clear` asks for a confirmation. A player gets a form; the console must add `confirm`:
+  `/chunkloader clear <world> confirm` (without it, it only tells how many chunks would be unregistered).
+- Removed `ChunkLoader::getLanguage()`, `PluginLang`, `SubcommandResolver` and `CommandArgumentException`.
+
+### ✨ Features
+- The command is built with libcommand `^3.1`: `register`, `unregister`, `clear` and `list` (with their configured names
+  and aliases) and their `x`, `z`, `world` and `page` arguments are autocompleted by the client, and the command
+  description is translated for each player. Names, aliases and permissions (`chunkloader.cmd.*`) are unchanged.
+- After `register` / `unregister` by a player, the border of the chunk is shown for 5 seconds
+  ([selection-visualize-utils](https://github.com/presentkim-pm/selection-visualize-utils)). The library draws one style
+  only, so the two are told apart by the message and the sound.
+- Sounds tell the result of the commands: `FeedbackSounds::confirm()` on success and `FeedbackSounds::error()` on failure
+  ([play-sound-utils](https://github.com/presentkim-pm/play-sound-utils)). Turn them off with `feedback-sound: false`.
+- Korean messages are rewritten and use the right particles (`{%0:은/는}`).
+
 ## 4.0.0 (2026-11-27)
 
 The version for PocketMine-MP API 3 is kept on the

@@ -31,9 +31,14 @@
     `ChunkLoader` API.
   - The registered chunk list is saved as `chunkloads.json` in each world folder.
 - **Features**
-  - `/chunkloader` with `Register`, `Unregister`, `Clear` and `List` subcommands.
+  - `/chunkloader` with `Register`, `Unregister`, `Clear` and `List` subcommands, autocompleted by the client
+    ([libcommand](https://github.com/presentkim-pm/libcommand)).
   - The name and aliases of the command and of every subcommand are configurable.
-  - Multi-language messages (`eng`, `kor`), editable in `plugins/ChunkLoader/lang/<lang>/lang.ini`.
+  - Per-player messages (`eng`, `kor`, [libmultilingual](https://github.com/presentkim-pm/libmultilingual)); the
+    command description is translated for each player too.
+  - The chunk border is shown for 5 seconds after you register or unregister a chunk, and sounds tell the result
+    (can be turned off with `feedback-sound`).
+  - `Clear` asks for a confirmation (a form for players, `confirm` for the console).
   - Optional: also tick the registered chunks (`settings.tick-chunks`).
 
 ---
@@ -43,7 +48,7 @@
 - **Server**
   - [axolotl-pm/PocketMine-MP](https://github.com/axolotl-pm/PocketMine-MP) `5.51` or higher (`plugin.yml` `api: [5.51.0]`).
   - PHP `8.4` or higher.
-  - No other plugin is needed: `libPluginLang` and `libSubcommands` are not required any more.
+  - No other plugin is needed: the libraries are bundled into the phar.
 - **Installation**
   - Download `ChunkLoader.phar` from [GitHub Releases][releases-url] and place it into your server's `plugins` directory.
   - Restart the server; the plugin will load automatically according to `plugin.yml`.
@@ -60,14 +65,18 @@
 
 Main command: `/chunkloader <Register | Unregister | Clear | List>` (aliases `cl`, `chunkload`)
 
-| subcommand | aliases      | arguments                           | description                        |
-|:-----------|:-------------|:------------------------------------|:-----------------------------------|
-| Register   | `r`, `add`   | \[chunkX\] \[chunkZ\] \[WorldName\] | Register chunk to chunk loader     |
-| Unregister | `u`, `remove` | \[chunkX\] \[chunkZ\] \[WorldName\] | Unregister chunk from chunk loader |
-| Clear      | `c`          | \[WorldName\]                       | Clear all chunk loader of world    |
-| List       | `l`          | \[WorldName\] \[page\]              | See chunk loader list of world     |
+| subcommand | aliases       | arguments                                      | description                           |
+|:-----------|:--------------|:-----------------------------------------------|:--------------------------------------|
+| Register   | `r`, `add`    | \[x\] \[z\] \[world\]                          | Register chunk to chunk loader        |
+| Unregister | `u`, `remove` | \[x\] \[z\] \[world\]                          | Unregister chunk from chunk loader    |
+| Clear      | `c`           | \[world\] \[confirm\]                          | Unregister all chunks of the world    |
+| List       | `l`           | \[world\] \[page\]                             | See chunk loader list of world        |
 
-The omitted arguments are taken from your position and world (the console must give them all).
+- `x` and `z` are chunk coordinates (integers). The omitted arguments are taken from your position and world; the
+  console must give them all (`world` is a loaded world name).
+- After `Register` / `Unregister` the border of the chunk is shown to you for 5 seconds, and a sound tells if it worked.
+- `Clear` asks for a confirmation. A player gets a form ("Unregister all N chunks of world?"). From the console, run
+  `/chunkloader clear <world> confirm`; without `confirm` it only tells how many chunks would be unregistered.
 
 ### Permission
 
@@ -81,15 +90,21 @@ The omitted arguments are taken from your position and world (the console must g
 
 ### Configuration
 
-`plugins/ChunkLoader/config.yml` is created on the first start (in the server language if it is `eng` or `kor`).
+`plugins/ChunkLoader/config.yml` is created on the first start. The messages are in the plugin
+(`resources/locale/<lang>.ini`) and use the language of each player.
 
 | key                      | default                                         | description                                         |
 |:-------------------------|:------------------------------------------------|:----------------------------------------------------|
-| `settings.language`      | server language / `eng`                         | language of the messages                            |
 | `settings.tick-chunks`   | `false`                                         | tick the registered chunks too (needs the 8 neighbour chunks to be loaded) |
+| `feedback-sound`         | `true`                                          | play a sound to the player when a command succeeds or fails |
 | `command.name`           | `chunkloader`                                   | name of the main command                            |
 | `command.aliases`        | `["cl", "chunkload"]`                           | aliases of the main command                         |
 | `command.children.<sub>` | `name` / `aliases` of `register`, `unregister`, `clear`, `list` | name and aliases of the subcommands |
+
+#### Upgrading from 4.0.x
+
+- The `lang/` folder of the data folder is not used any more, and `settings.language` is ignored.
+- Your `config.yml` keeps working; add `feedback-sound: true` to it to see (or turn off) the new option.
 
 ---
 
