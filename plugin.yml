@@ -2,7 +2,7 @@
 name: ChunkLoader
 main: blugin\chunkloader\ChunkLoader
 src-namespace-prefix: blugin\chunkloader
-version: 4.0.0
+version: 4.1.0
 api: [ 5.51.0 ]
 authors: [ Blugin-team, PresentKim ]
 description: Load the chunk you want all the time!
