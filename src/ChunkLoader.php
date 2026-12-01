@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace blugin\chunkloader;
 
+use kim\present\configreader\ConfigReader;
 use kim\present\libmultilingual\traits\MultilingualPluginTrait;
 use pocketmine\event\Listener;
 use pocketmine\event\player\PlayerQuitEvent;
@@ -81,9 +82,9 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
         //Load config file
         $this->saveDefaultConfig();
         $this->reloadConfig();
-        $config = $this->getConfig();
-        $this->tickChunks = $config->getNested("settings.tick-chunks", false) === true;
-        $this->feedbackSound = $config->get("feedback-sound", true) !== false;
+        $config = ConfigReader::fromConfig($this->getConfig());
+        $this->tickChunks = $config->section("settings")->bool("tick-chunks", false);
+        $this->feedbackSound = $config->bool("feedback-sound", true);
 
         //Register main command with subcommands
         $this->borderViewer = new ChunkBorderViewer($this);
@@ -91,6 +92,7 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
             $this->getName(),
             ChunkLoaderCommand::fromConfig($this, $this->borderViewer, $config)
         );
+        $config->logWarnings($this->getLogger());
 
         //Load chunk loader data of all world
         foreach($this->getServer()->getWorldManager()->getWorlds() as $world){

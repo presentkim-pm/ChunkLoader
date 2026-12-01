@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace blugin\chunkloader;
 
+use kim\present\configreader\ConfigReader;
 use kim\present\lib\command\BaseCommand;
 use kim\present\lib\command\config\CommandConfigData;
 use kim\present\lib\command\overload\NamedOverload;
@@ -39,7 +40,6 @@ use kim\present\utils\closureform\BaseSelectForm;
 use kim\present\utils\playsound\FeedbackSounds;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;
-use pocketmine\utils\Config;
 use pocketmine\world\World;
 
 /**
@@ -70,7 +70,7 @@ final class ChunkLoaderCommand{
         private readonly ChunkBorderViewer $borderViewer
     ){}
 
-    public static function fromConfig(ChunkLoader $plugin, ChunkBorderViewer $borderViewer, Config $config) : BaseCommand{
+    public static function fromConfig(ChunkLoader $plugin, ChunkBorderViewer $borderViewer, ConfigReader $config) : BaseCommand{
         $self = new self($plugin, $borderViewer);
         $command = new BaseCommand(
             "chunkloader",
@@ -97,27 +97,23 @@ final class ChunkLoaderCommand{
     }
 
     /** Reads the `command` section of the config, the missing or invalid values use the defaults */
-    private static function parseConfigData(Config $config) : CommandConfigData{
-        $name = $config->getNested("command.name", "chunkloader");
-        $aliases = $config->getNested("command.aliases", ["cl", "chunkload"]);
-        $children = $config->getNested("command.children", []);
-        $children = is_array($children) ? $children : [];
+    private static function parseConfigData(ConfigReader $config) : CommandConfigData{
+        $command = $config->section("command");
+        $children = $command->section("children");
 
         $childrenData = [];
         foreach(self::DEFAULT_ALIASES as $key => $defaultAliases){
-            $entry = is_array($children[$key] ?? null) ? $children[$key] : [];
-            $childName = $entry["name"] ?? null;
-            $childAliases = $entry["aliases"] ?? null;
+            $entry = $children->section($key);
             $childrenData[$key] = [
-                "name" => is_string($childName) && $childName !== "" ? $childName : ucfirst($key),
-                "aliases" => is_array($childAliases) ? array_values(array_filter($childAliases, is_string(...))) : $defaultAliases,
+                "name" => $entry->string("name", ucfirst($key)),
+                "aliases" => $entry->stringList("aliases", $defaultAliases),
                 "permission" => "op"
             ];
         }
 
         return new CommandConfigData("chunkloader", [
-            "name" => is_string($name) && $name !== "" ? $name : "chunkloader",
-            "aliases" => is_array($aliases) ? array_values(array_filter($aliases, is_string(...))) : [],
+            "name" => $command->string("name", "chunkloader"),
+            "aliases" => $command->stringList("aliases", ["cl", "chunkload"]),
             "permission" => "op",
             "children" => $childrenData
         ]);
