@@ -1,0 +1,39 @@
+# Configuration file of ChunkLoader
+# New settings won't appear automatically on this file when upgrading, the missing ones use the defaults below
+# The messages are in resources/locale (the language of each player is used, the server language for the console)
+# The permissions of the commands are declared in plugin.yml (chunkloader.cmd and chunkloader.cmd.<subcommand>, default: op)
+
+settings:
+  # Whether the registered chunks are also ticked (crops grow, random ticks happen) while no player is near
+  # The server only ticks a chunk when all of its 8 neighbour chunks are loaded and generated too
+  # [bool]
+  tick-chunks: false
+
+# Whether the sounds that tell the result of a command are played to the player
+# [bool]
+feedback-sound: true
+
+command:
+  # Name of main command
+  # You can change this to be what you want
+  name: "chunkloader"
+
+  # Aliases of main command
+  # You can add, replace, or remove them as you like
+  aliases: ["cl", "chunkload"]
+
+  children:
+    # Setting of subcommands
+    # Same as main command setting
+    register:
+      name: "Register"
+      aliases: ["r", "add"]
+    unregister:
+      name: "Unregister"
+      aliases: ["u", "remove"]
+    clear:
+      name: "Clear"
+      aliases: ["c"]
+    list:
+      name: "List"
+      aliases: ["l"]

@@ -27,203 +27,274 @@ declare(strict_types=1);
 
 namespace blugin\chunkloader;
 
-use pocketmine\command\Command;
+use kim\present\lib\command\BaseCommand;
+use kim\present\lib\command\config\CommandConfigData;
+use kim\present\lib\command\overload\NamedOverload;
+use kim\present\lib\command\overload\Overload;
+use kim\present\lib\command\parameter\additions\ConstParameter;
+use kim\present\lib\command\parameter\additions\WorldParameter;
+use kim\present\lib\command\parameter\defaults\IntegerParameter;
+use kim\present\lib\command\translator\ClosureMessageTranslator;
+use kim\present\utils\closureform\BaseSelectForm;
+use kim\present\utils\playsound\FeedbackSounds;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;
-use pocketmine\plugin\Plugin;
-use pocketmine\plugin\PluginOwned;
 use pocketmine\utils\Config;
 use pocketmine\world\World;
-use function array_chunk;
-use function array_filter;
-use function array_shift;
-use function array_values;
-use function count;
-use function implode;
-use function is_array;
-use function is_string;
-use function preg_match;
 
 /**
- * `/chunkloader <Register | Unregister | Clear | List>`
+ * `/chunkloader <Register | Unregister | Clear | List>`, built with libcommand so that the clients autocomplete it.
+ *
+ * The names and aliases of the command and of its subcommands are read from the `command` section of `config.yml`.
  */
-final class ChunkLoaderCommand extends Command implements PluginOwned{
+final class ChunkLoaderCommand{
+    public const REGISTER = "register";
+    public const UNREGISTER = "unregister";
+    public const CLEAR = "clear";
+    public const LIST = "list";
+
     /** Chunk coordinate limit, far beyond what a world can hold */
     private const MAX_COORDINATE = 16777216;
 
-    public static function fromConfig(ChunkLoader $plugin, Config $config) : self{
-        $name = $config->getNested("command.name", "chunkloader");
-        $aliases = $config->getNested("command.aliases", []);
-        $resolver = new SubcommandResolver($config->getNested("command.children", []));
-        $lang = $plugin->getLanguage();
+    private const CONFIRM = "confirm";
 
-        $command = new self(
+    private const DEFAULT_ALIASES = [
+        self::REGISTER => ["r", "add"],
+        self::UNREGISTER => ["u", "remove"],
+        self::CLEAR => ["c"],
+        self::LIST => ["l"]
+    ];
+
+    private function __construct(
+        private readonly ChunkLoader $plugin,
+        private readonly ChunkBorderViewer $borderViewer
+    ){}
+
+    public static function fromConfig(ChunkLoader $plugin, ChunkBorderViewer $borderViewer, Config $config) : BaseCommand{
+        $self = new self($plugin, $borderViewer);
+        $command = new BaseCommand(
+            "chunkloader",
             $plugin,
-            $resolver,
-            is_string($name) && $name !== "" ? $name : "chunkloader",
-            $lang->translate("commands.chunkloader.description"),
-            $lang->translate("commands.chunkloader.usage", [implode(" | ", $resolver->getNames())]),
-            is_array($aliases) ? array_values(array_filter($aliases, is_string(...))) : []
+            self::parseConfigData($config),
+            new ClosureMessageTranslator($self->translateMessage(...))
         );
-        $command->setPermission(ChunkLoader::PERMISSION_MAIN);
+
+        $command->addOverload($self->createChunkOverload($command, self::REGISTER, true));
+        $command->addOverload($self->createChunkOverload($command, self::UNREGISTER, false));
+        $command->addOverload(
+            (new NamedOverload($command, self::CLEAR))
+                ->addParameter((new WorldParameter("world", true))->setExact(false))
+                ->addParameter((new ConstParameter(self::CONFIRM))->setOptional(true))
+                ->setHandler($self->clear(...))
+        );
+        $command->addOverload(
+            (new NamedOverload($command, self::LIST))
+                ->addParameter((new WorldParameter("world", true))->setExact(false))
+                ->addParameter((new IntegerParameter("page", true))->setMin(1)->setDefault(1))
+                ->setHandler($self->list(...))
+        );
         return $command;
     }
 
-    /** @param string[] $aliases */
-    public function __construct(
-        private readonly ChunkLoader $owner,
-        private readonly SubcommandResolver $resolver,
-        string $name,
-        string $description,
-        string $usage,
-        array $aliases = []
-    ){
-        parent::__construct($name, $description, $usage, $aliases);
+    /** Reads the `command` section of the config, the missing or invalid values use the defaults */
+    private static function parseConfigData(Config $config) : CommandConfigData{
+        $name = $config->getNested("command.name", "chunkloader");
+        $aliases = $config->getNested("command.aliases", ["cl", "chunkload"]);
+        $children = $config->getNested("command.children", []);
+        $children = is_array($children) ? $children : [];
+
+        $childrenData = [];
+        foreach(self::DEFAULT_ALIASES as $key => $defaultAliases){
+            $entry = is_array($children[$key] ?? null) ? $children[$key] : [];
+            $childName = $entry["name"] ?? null;
+            $childAliases = $entry["aliases"] ?? null;
+            $childrenData[$key] = [
+                "name" => is_string($childName) && $childName !== "" ? $childName : ucfirst($key),
+                "aliases" => is_array($childAliases) ? array_values(array_filter($childAliases, is_string(...))) : $defaultAliases,
+                "permission" => "op"
+            ];
+        }
+
+        return new CommandConfigData("chunkloader", [
+            "name" => is_string($name) && $name !== "" ? $name : "chunkloader",
+            "aliases" => is_array($aliases) ? array_values(array_filter($aliases, is_string(...))) : [],
+            "permission" => "op",
+            "children" => $childrenData
+        ]);
     }
 
-    public function execute(CommandSender $sender, string $commandLabel, array $args) : void{
-        if(!$this->testPermission($sender)){
-            return;
-        }
-
-        $key = isset($args[0]) ? $this->resolver->resolve(array_shift($args)) : null;
-        if($key === null){
-            $sender->sendMessage($this->getUsage());
-            return;
-        }
-        if(!$sender->hasPermission(ChunkLoader::PERMISSION_MAIN . "." . $key)){
-            $sender->sendMessage($this->owner->getLanguage()->translate("commands.generic.permission"));
-            return;
-        }
-
-        $args = array_values($args);
-        try{
-            match($key){
-                SubcommandResolver::REGISTER => $this->registerChunk($sender, $args),
-                SubcommandResolver::UNREGISTER => $this->unregisterChunk($sender, $args),
-                SubcommandResolver::CLEAR => $this->clearChunks($sender, $args),
-                default => $this->listChunks($sender, $args),
-            };
-        }catch(CommandArgumentException $e){
-            $sender->sendMessage($e->isUsage() ? $this->translate("commands.chunkloader.$key.usage") : $e->getMessage());
-        }
+    /** @param array<int|string, string|int|float> $params */
+    private function translateMessage(string $id, array $params, ?CommandSender $sender) : ?string{
+        $translator = $this->plugin->getTranslator();
+        return $translator->getFallbackLanguage()->get($id) === null
+            ? null
+            : $translator->translate($id, $params, $sender);
     }
 
-    /** @param array<int, string|int> $params */
-    private function translate(string $id, array $params = []) : string{
-        return $this->owner->getLanguage()->translate($id, $params);
+    /** @param array<int, string|int|float> $params */
+    private function translate(CommandSender $sender, string $id, array $params = []) : string{
+        return $this->plugin->translate($id, $params, $sender);
     }
 
-    /**
-     * @param string[] $args
-     * @throws CommandArgumentException
-     */
-    private function registerChunk(CommandSender $sender, array $args) : void{
-        [$chunkX, $chunkZ, $world] = $this->parseChunkArguments($sender, $args);
+    /** `register|unregister [x] [z] [world]`, the omitted ones are taken from the player */
+    private function createChunkOverload(BaseCommand $command, string $key, bool $register) : NamedOverload{
+        return (new NamedOverload($command, $key))
+            ->addParameter($this->createCoordinate("x"))
+            ->addParameter($this->createCoordinate("z"))
+            ->addParameter((new WorldParameter("world", true))->setExact(false))
+            ->setHandler(fn(CommandSender $sender, array $args, Overload $overload) : bool => $this->changeChunk($sender, $args, $overload, $register));
+    }
+
+    private function createCoordinate(string $name) : IntegerParameter{
+        return (new IntegerParameter($name, true))->setMin(-self::MAX_COORDINATE)->setMax(self::MAX_COORDINATE);
+    }
+
+    /** @param array<int|string, mixed> $args */
+    private function changeChunk(CommandSender $sender, array $args, Overload $overload, bool $register) : bool{
+        $key = $register ? self::REGISTER : self::UNREGISTER;
+        $chunkX = $args["x"];
+        $chunkZ = $args["z"];
+        $world = $args["world"];
+        if($sender instanceof Player){
+            $chunkX ??= $sender->getPosition()->getFloorX() >> 4;
+            $chunkZ ??= $sender->getPosition()->getFloorZ() >> 4;
+            $world ??= $sender->getWorld();
+        }elseif($chunkX === null || $chunkZ === null || $world === null){
+            $sender->sendMessage($this->translate($sender, "commands.chunkloader.needArguments", [$overload->getBaseCommand()->getName(), $overload->getName()]));
+            return true;
+        }
+        if(!$world instanceof World || !is_int($chunkX) || !is_int($chunkZ)){
+            return false;
+        }
+
         $params = [$chunkX, $chunkZ, $world->getFolderName()];
-        if(!$world->isChunkGenerated($chunkX, $chunkZ)){
-            $sender->sendMessage($this->translate("commands.chunkloader.register.failure.notGenerated", $params));
-        }elseif(!$this->owner->registerChunk($world, $chunkX, $chunkZ)){
-            $sender->sendMessage($this->translate("commands.chunkloader.register.failure.already", $params));
+        $failure = null;
+        if($register){
+            if(!$world->isChunkGenerated($chunkX, $chunkZ)){
+                $failure = "notGenerated";
+            }elseif(!$this->plugin->registerChunk($world, $chunkX, $chunkZ)){
+                $failure = "already";
+            }
+        }elseif(!$this->plugin->unregisterChunk($world, $chunkX, $chunkZ)){
+            $failure = "notRegistered";
+        }
+
+        if($failure !== null){
+            $sender->sendMessage($this->translate($sender, "commands.chunkloader.$key.failure.$failure", $params));
+            $this->playFeedback($sender, false);
+            return true;
+        }
+
+        $sender->sendMessage($this->translate($sender, "commands.chunkloader.$key.success", $params));
+        $this->playFeedback($sender, true);
+        if($sender instanceof Player){
+            $this->borderViewer->show($sender, $world, $chunkX, $chunkZ);
+        }
+        return true;
+    }
+
+    /** @param array<int|string, mixed> $args */
+    private function clear(CommandSender $sender, array $args, Overload $overload) : bool{
+        $world = $args["world"] ?? ($sender instanceof Player ? $sender->getWorld() : null);
+        if($world === null){
+            $sender->sendMessage($this->translate($sender, "commands.chunkloader.needWorld", [$overload->getBaseCommand()->getName(), $overload->getName()]));
+            return true;
+        }
+        if(!$world instanceof World){
+            return false;
+        }
+
+        $count = count($this->plugin->getByWorld($world) ?? []);
+        if($count === 0){
+            $this->sendEmptyWorld($sender, $world);
+            return true;
+        }
+
+        if(isset($args[self::CONFIRM])){
+            $this->clearWorld($sender, $world);
+        }elseif($sender instanceof Player){
+            $this->openClearForm($sender, $world, $count);
         }else{
-            $sender->sendMessage($this->translate("commands.chunkloader.register.success", $params));
+            $sender->sendMessage($this->translate($sender, "commands.chunkloader.clear.console", [
+                $count,
+                $world->getFolderName(),
+                $overload->getBaseCommand()->getName()
+            ]));
+        }
+        return true;
+    }
+
+    private function openClearForm(Player $player, World $world, int $count) : void{
+        $params = [$count, $world->getFolderName()];
+        $player->sendForm(new BaseSelectForm(
+            $this->translate($player, "commands.chunkloader.clear.form.title"),
+            $this->translate($player, "commands.chunkloader.clear.form.content", $params),
+            [
+                $this->translate($player, "commands.chunkloader.clear.form.yes") => function(Player $player) use ($world) : void{
+                    //The world may have been unloaded or changed while the form was open
+                    if($world->isLoaded()){
+                        $this->clearWorld($player, $world);
+                    }
+                },
+                $this->translate($player, "commands.chunkloader.clear.form.no") => static function(Player $player) : void{}
+            ]
+        ));
+        if($this->plugin->isFeedbackSound()){
+            FeedbackSounds::open()->send($player);
         }
     }
 
-    /**
-     * @param string[] $args
-     * @throws CommandArgumentException
-     */
-    private function unregisterChunk(CommandSender $sender, array $args) : void{
-        [$chunkX, $chunkZ, $world] = $this->parseChunkArguments($sender, $args);
-        $params = [$chunkX, $chunkZ, $world->getFolderName()];
-        if(!$this->owner->unregisterChunk($world, $chunkX, $chunkZ)){
-            $sender->sendMessage($this->translate("commands.chunkloader.unregister.failure.notRegistered", $params));
-        }else{
-            $sender->sendMessage($this->translate("commands.chunkloader.unregister.success", $params));
-        }
-    }
-
-    /**
-     * @param string[] $args
-     * @throws CommandArgumentException
-     */
-    private function clearChunks(CommandSender $sender, array $args) : void{
-        $world = $this->parseWorld($sender, $args[0] ?? null);
-        if($this->owner->getByWorld($world) === null){
-            $sender->sendMessage($this->translate("commands.generic.emptyWorld", [$world->getFolderName()]));
+    private function clearWorld(CommandSender $sender, World $world) : void{
+        $count = $this->plugin->clearWorld($world);
+        if($count === 0){
+            $this->sendEmptyWorld($sender, $world);
             return;
         }
-
-        $this->owner->clearWorld($world);
-        $sender->sendMessage($this->translate("commands.chunkloader.clear.success", [$world->getFolderName()]));
+        $sender->sendMessage($this->translate($sender, "commands.chunkloader.clear.success", [$count, $world->getFolderName()]));
+        $this->playFeedback($sender, true);
     }
 
-    /**
-     * @param string[] $args
-     * @throws CommandArgumentException
-     */
-    private function listChunks(CommandSender $sender, array $args) : void{
-        $world = $this->parseWorld($sender, $args[0] ?? null);
-        $chunkHashes = $this->owner->getByWorld($world);
+    private function sendEmptyWorld(CommandSender $sender, World $world) : void{
+        $sender->sendMessage($this->translate($sender, "commands.chunkloader.emptyWorld", [$world->getFolderName()]));
+        $this->playFeedback($sender, false);
+    }
+
+    /** @param array<int|string, mixed> $args */
+    private function list(CommandSender $sender, array $args, Overload $overload) : bool{
+        $world = $args["world"] ?? ($sender instanceof Player ? $sender->getWorld() : null);
+        if($world === null){
+            $sender->sendMessage($this->translate($sender, "commands.chunkloader.needWorld", [$overload->getBaseCommand()->getName(), $overload->getName()]));
+            return true;
+        }
+        $page = $args["page"] ?? 1;
+        if(!$world instanceof World || !is_int($page)){
+            return false;
+        }
+
+        $chunkHashes = $this->plugin->getByWorld($world);
         if($chunkHashes === null){
-            $sender->sendMessage($this->translate("commands.generic.emptyWorld", [$world->getFolderName()]));
-            return;
+            $sender->sendMessage($this->translate($sender, "commands.chunkloader.emptyWorld", [$world->getFolderName()]));
+            return true;
         }
 
         $pages = array_chunk($chunkHashes, max(1, $sender->getScreenLineHeight()));
-        $page = $this->parseInt($args[1] ?? "1", 1, count($pages));
+        if($page > count($pages)){
+            $overload->getBaseCommand()->sendMessage($sender, "commands.generic.num.tooBig", [$page, count($pages)]);
+            return true;
+        }
 
-        $sender->sendMessage($this->translate("commands.chunkloader.list.head", [$world->getFolderName(), $page, count($pages)]));
+        $sender->sendMessage($this->translate($sender, "commands.chunkloader.list.head", [$world->getFolderName(), $page, count($pages)]));
         foreach($pages[$page - 1] as $chunkHash){
             World::getXZ($chunkHash, $chunkX, $chunkZ);
-            $sender->sendMessage($this->translate("commands.chunkloader.list.item", [$chunkX, $chunkZ]));
+            $sender->sendMessage($this->translate($sender, "commands.chunkloader.list.item", [$chunkX, $chunkZ]));
         }
+        return true;
     }
 
-    /**
-     * Reads `[chunkX] [chunkZ] [WorldName]`, the omitted ones are taken from the player.
-     *
-     * @param string[] $args
-     * @return array{int, int, World}
-     * @throws CommandArgumentException
-     */
-    private function parseChunkArguments(CommandSender $sender, array $args) : array{
-        $position = $sender instanceof Player ? $sender->getPosition() : null;
-        if($position === null && (!isset($args[0]) || !isset($args[1]))){
-            throw CommandArgumentException::usage();
+    /** Plays the sound of the result to the player, if `feedback-sound` is on */
+    private function playFeedback(CommandSender $sender, bool $success) : void{
+        if($sender instanceof Player && $this->plugin->isFeedbackSound()){
+            ($success ? FeedbackSounds::confirm() : FeedbackSounds::error())->send($sender);
         }
-
-        $chunkX = isset($args[0]) ? $this->parseInt($args[0], -self::MAX_COORDINATE, self::MAX_COORDINATE) : $position->getFloorX() >> 4;
-        $chunkZ = isset($args[1]) ? $this->parseInt($args[1], -self::MAX_COORDINATE, self::MAX_COORDINATE) : $position->getFloorZ() >> 4;
-        return [$chunkX, $chunkZ, $this->parseWorld($sender, $args[2] ?? null)];
-    }
-
-    /** @throws CommandArgumentException */
-    private function parseWorld(CommandSender $sender, ?string $argument) : World{
-        if($argument !== null){
-            return $this->owner->getServer()->getWorldManager()->getWorldByName($argument)
-                ?? throw new CommandArgumentException($this->translate("commands.generic.invalidWorld", [$argument]));
-        }
-        return $sender instanceof Player ? $sender->getWorld() : throw CommandArgumentException::usage();
-    }
-
-    /** @throws CommandArgumentException if the argument is not an integer in the range */
-    private function parseInt(string $argument, int $min, int $max) : int{
-        if(preg_match('/^[+-]?\d{1,15}$/', $argument) !== 1){
-            throw new CommandArgumentException($this->translate("commands.generic.invalidNumber", [$argument]));
-        }
-        $value = (int) $argument;
-        if($value > $max){
-            throw new CommandArgumentException($this->translate("commands.generic.num.tooBig", [$value, $max]));
-        }
-        if($value < $min){
-            throw new CommandArgumentException($this->translate("commands.generic.num.tooSmall", [$value, $min]));
-        }
-        return $value;
-    }
-
-    public function getOwningPlugin() : Plugin{
-        return $this->owner;
     }
 }

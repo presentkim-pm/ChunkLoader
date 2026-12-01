@@ -27,8 +27,9 @@ declare(strict_types=1);
 
 namespace blugin\chunkloader;
 
-use blugin\chunkloader\lang\PluginLang;
+use kim\present\libmultilingual\traits\MultilingualPluginTrait;
 use pocketmine\event\Listener;
+use pocketmine\event\player\PlayerQuitEvent;
 use pocketmine\event\world\WorldLoadEvent;
 use pocketmine\event\world\WorldUnloadEvent;
 use pocketmine\plugin\PluginBase;
@@ -40,10 +41,8 @@ use function array_values;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
-use function is_string;
 use function rename;
 use function rtrim;
-use function strtolower;
 use const LOCK_EX;
 
 /**
@@ -53,6 +52,8 @@ use const LOCK_EX;
  * world is saved in `<world folder>/chunkloads.json`.
  */
 final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
+    use MultilingualPluginTrait;
+
     public const PERMISSION_MAIN = "chunkloader.cmd";
     public const SAVE_FILE_NAME = "chunkloads.json";
 
@@ -61,7 +62,8 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
     /** @var array<string, array<int, true>> world folder name => [chunk hash => true] */
     private array $loadList = [];
 
-    private PluginLang $language;
+    private ChunkBorderViewer $borderViewer;
+    private bool $feedbackSound = true;
     private ChunkTicker $ticker;
     private bool $tickChunks = false;
 
@@ -76,28 +78,19 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
     protected function onEnable() : void{
         $this->ticker = new ChunkTicker();
 
-        //Save default resources
-        $this->saveResource("lang/eng/lang.ini", false);
-        $this->saveResource("lang/kor/lang.ini", false);
-
         //Load config file
         $this->saveDefaultConfig();
         $this->reloadConfig();
         $config = $this->getConfig();
         $this->tickChunks = $config->getNested("settings.tick-chunks", false) === true;
-
-        //Load language file
-        $selected = $config->getNested("settings.language", PluginLang::FALLBACK_LANGUAGE);
-        $this->language = new PluginLang(
-            $this->getDataFolder(),
-            $this->getResourceFolder(),
-            is_string($selected) ? $selected : PluginLang::FALLBACK_LANGUAGE,
-            $this->getLogger()
-        );
-        $this->getLogger()->info($this->language->translate("language.selected", [$this->language->getName(), $this->language->getLang()]));
+        $this->feedbackSound = $config->get("feedback-sound", true) !== false;
 
         //Register main command with subcommands
-        $this->getServer()->getCommandMap()->register($this->getName(), ChunkLoaderCommand::fromConfig($this, $config));
+        $this->borderViewer = new ChunkBorderViewer($this);
+        $this->getServer()->getCommandMap()->register(
+            $this->getName(),
+            ChunkLoaderCommand::fromConfig($this, $this->borderViewer, $config)
+        );
 
         //Load chunk loader data of all world
         foreach($this->getServer()->getWorldManager()->getWorlds() as $world){
@@ -116,6 +109,10 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
 
     public function onWorldLoadEvent(WorldLoadEvent $event) : void{
         $this->loadWorld($event->getWorld());
+    }
+
+    public function onPlayerQuitEvent(PlayerQuitEvent $event) : void{
+        $this->borderViewer->release($event->getPlayer());
     }
 
     /** @priority MONITOR */
@@ -253,25 +250,7 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
         $world->unregisterTickingChunk($this->ticker, $chunkX, $chunkZ);
     }
 
-    public function getLanguage() : PluginLang{
-        return $this->language;
-    }
-
-    /**
-     * Copies the config of the server language (or the fallback language) on first start
-     */
-    public function saveDefaultConfig() : bool{
-        $configFile = $this->getDataFolder() . "config.yml";
-        if(file_exists($configFile)){
-            return false;
-        }
-
-        $lang = strtolower($this->getServer()->getLanguage()->getLang());
-        $source = $this->getResourcePath("lang/$lang/config.yml");
-        if(!file_exists($source)){
-            $source = $this->getResourcePath("lang/" . PluginLang::FALLBACK_LANGUAGE . "/config.yml");
-        }
-        $contents = file_get_contents($source);
-        return $contents !== false && file_put_contents($configFile, $contents) !== false;
+    public function isFeedbackSound() : bool{
+        return $this->feedbackSound;
     }
 }
