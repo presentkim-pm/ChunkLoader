@@ -30,6 +30,7 @@ namespace blugin\chunkloader;
 use kim\present\configreader\ConfigReader;
 use kim\present\lib\command\BaseCommand;
 use kim\present\lib\command\config\CommandConfigData;
+use kim\present\lib\command\constraint\InGameConstraint;
 use kim\present\lib\command\overload\NamedOverload;
 use kim\present\lib\command\overload\Overload;
 use kim\present\lib\command\parameter\additions\ConstParameter;
@@ -54,6 +55,7 @@ final class ChunkLoaderCommand{
     public const UNREGISTER = "unregister";
     public const CLEAR = "clear";
     public const LIST = "list";
+    public const SHOW = "show";
     public const HELP = "help";
 
     /** Chunk coordinate limit, far beyond what a world can hold */
@@ -63,6 +65,9 @@ final class ChunkLoaderCommand{
 
     /** Permission to teleport to a chunk from the form of `list` */
     public const PERMISSION_TELEPORT = "chunkloader.cmd.list.teleport";
+
+    /** The largest radius of `show`, in chunks, as every chunk is drawn with a few dozen blocks */
+    private const MAX_SHOW_RADIUS = 2;
 
     /** Number of chunk buttons on a page of the list form */
     private const LIST_PAGE_SIZE = 20;
@@ -75,6 +80,7 @@ final class ChunkLoaderCommand{
         self::UNREGISTER => ["u", "remove"],
         self::CLEAR => ["c"],
         self::LIST => ["l"],
+        self::SHOW => ["s"],
         self::HELP => ["h"]
     ];
 
@@ -105,6 +111,12 @@ final class ChunkLoaderCommand{
                 ->addParameter((new WorldParameter("world", true))->setExact(false)->setDisplayName(self::WORLD_DISPLAY_NAME))
                 ->addParameter((new IntegerParameter("page", true))->setMin(1)->setDefault(1))
                 ->setHandler($self->list(...))
+        );
+        $command->addOverload(
+            (new NamedOverload($command, self::SHOW))
+                ->addConstraint(new InGameConstraint())
+                ->addParameter((new IntegerParameter("radius", true))->setMin(0)->setMax(self::MAX_SHOW_RADIUS)->setDefault(1))
+                ->setHandler($self->show(...))
         );
         $command->enableHelp();
         return $command;
@@ -454,6 +466,40 @@ final class ChunkLoaderCommand{
             World::getXZ($chunkHash, $chunkX, $chunkZ);
             $sender->sendMessage($this->translate($sender, "commands.chunkloader.list.item", [$chunkX, $chunkZ]));
         }
+        return true;
+    }
+
+    /**
+     * `show [radius]`, shows the borders of the registered chunks around the player
+     *
+     * @param array<int|string, mixed> $args
+     */
+    private function show(CommandSender $sender, array $args) : bool{
+        $radius = $args["radius"] ?? 1;
+        if(!$sender instanceof Player || !is_int($radius)){
+            return false;
+        }
+
+        $world = $sender->getWorld();
+        $centerX = $sender->getPosition()->getFloorX() >> 4;
+        $centerZ = $sender->getPosition()->getFloorZ() >> 4;
+        $chunks = [];
+        foreach($this->plugin->getByWorld($world) ?? [] as $chunkHash){
+            World::getXZ($chunkHash, $chunkX, $chunkZ);
+            if(abs($chunkX - $centerX) <= $radius && abs($chunkZ - $centerZ) <= $radius){
+                $chunks[] = [$chunkX, $chunkZ];
+            }
+        }
+
+        if($chunks === []){
+            $sender->sendMessage($this->translate($sender, "commands.chunkloader.show.none", [$radius, $world->getFolderName()]));
+            $this->playFeedback($sender, false);
+            return true;
+        }
+
+        $this->borderViewer->show($sender, $world, $chunks, true);
+        $sender->sendMessage($this->translate($sender, "commands.chunkloader.show.success", [count($chunks), $radius]));
+        $this->playFeedback($sender, true);
         return true;
     }
 

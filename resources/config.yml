@@ -37,6 +37,9 @@ command:
     list:
       name: "List"
       aliases: ["l"]
+    show:
+      name: "Show"
+      aliases: ["s"]
     help:
       name: "Help"
       aliases: ["h"]
