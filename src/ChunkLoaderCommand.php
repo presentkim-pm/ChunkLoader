@@ -37,9 +37,11 @@ use kim\present\lib\command\parameter\additions\WorldParameter;
 use kim\present\lib\command\parameter\defaults\IntegerParameter;
 use kim\present\lib\command\translator\ClosureMessageTranslator;
 use kim\present\utils\closureform\BaseConfirmForm;
+use kim\present\utils\closureform\BaseSelectForm;
 use kim\present\utils\playsound\FeedbackSounds;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;
+use pocketmine\world\Position;
 use pocketmine\world\World;
 
 /**
@@ -58,6 +60,12 @@ final class ChunkLoaderCommand{
     private const MAX_COORDINATE = 16777216;
 
     private const CONFIRM = "confirm";
+
+    /** Permission to teleport to a chunk from the form of `list` */
+    public const PERMISSION_TELEPORT = "chunkloader.cmd.list.teleport";
+
+    /** Number of chunk buttons on a page of the list form */
+    private const LIST_PAGE_SIZE = 20;
 
     /** Translation key of the name that the usage shows for a world */
     private const WORLD_DISPLAY_NAME = "commands.chunkloader.parameter.world";
@@ -263,6 +271,155 @@ final class ChunkLoaderCommand{
         $this->playFeedback($sender, false);
     }
 
+    /** Opens the list of the registered chunks, the nearest first, as a form with a page of buttons */
+    private function openListForm(Player $player, World $world, int $page) : void{
+        $chunkHashes = $this->plugin->getByWorld($world);
+        if($chunkHashes === null){
+            $this->sendEmptyWorld($player, $world);
+            return;
+        }
+
+        $chunks = [];
+        foreach($chunkHashes as $chunkHash){
+            World::getXZ($chunkHash, $chunkX, $chunkZ);
+            $chunks[] = [$chunkX, $chunkZ];
+        }
+        $playerChunkX = $player->getPosition()->getFloorX() >> 4;
+        $playerChunkZ = $player->getPosition()->getFloorZ() >> 4;
+        $distance = static fn(array $chunk) : int => ($chunk[0] - $playerChunkX) ** 2 + ($chunk[1] - $playerChunkZ) ** 2;
+        usort($chunks, static fn(array $a, array $b) : int => $distance($a) <=> $distance($b) ?: $a <=> $b);
+
+        $pages = array_chunk($chunks, self::LIST_PAGE_SIZE);
+        $page = max(1, min($page, count($pages)));
+
+        $buttons = [];
+        foreach($pages[$page - 1] as [$chunkX, $chunkZ]){
+            $buttons[$this->translate($player, "commands.chunkloader.list.form.item", [$chunkX, $chunkZ])] =
+                function(Player $player) use ($world, $chunkX, $chunkZ, $page) : void{
+                    $this->openChunkForm($player, $world, $chunkX, $chunkZ, $page);
+                };
+        }
+        if($page > 1){
+            $buttons[$this->translate($player, "commands.chunkloader.list.form.previous")] =
+                fn(Player $player) => $this->openListForm($player, $world, $page - 1);
+        }
+        if($page < count($pages)){
+            $buttons[$this->translate($player, "commands.chunkloader.list.form.next")] =
+                fn(Player $player) => $this->openListForm($player, $world, $page + 1);
+        }
+
+        $player->sendForm(new BaseSelectForm(
+            $this->translate($player, "commands.chunkloader.list.form.title"),
+            $this->translate($player, "commands.chunkloader.list.form.content", [
+                $world->getFolderName(),
+                count($chunks),
+                $page,
+                count($pages)
+            ]),
+            $buttons
+        ));
+        if($this->plugin->isFeedbackSound()){
+            FeedbackSounds::open()->send($player);
+        }
+    }
+
+    /** Opens the menu of one registered chunk: teleport, unregister (after a confirmation) and cancel */
+    private function openChunkForm(Player $player, World $world, int $chunkX, int $chunkZ, int $page) : void{
+        $params = [$chunkX, $chunkZ, $world->getFolderName()];
+        $buttons = [];
+        if($player->hasPermission(self::PERMISSION_TELEPORT)){
+            $buttons[$this->translate($player, "commands.chunkloader.list.chunk.teleport")] =
+                function(Player $player) use ($world, $chunkX, $chunkZ) : void{
+                    $this->teleportToChunk($player, $world, $chunkX, $chunkZ);
+                };
+        }
+        if($player->hasPermission(ChunkLoader::PERMISSION_MAIN . "." . self::UNREGISTER)){
+            $buttons[$this->translate($player, "commands.chunkloader.list.chunk.unregister")] =
+                function(Player $player) use ($world, $chunkX, $chunkZ) : void{
+                    $this->openUnregisterForm($player, $world, $chunkX, $chunkZ);
+                };
+        }
+        $buttons[$this->translate($player, "commands.chunkloader.list.chunk.cancel")] = static function(Player $player) : void{};
+
+        $player->sendForm(new BaseSelectForm(
+            $this->translate($player, "commands.chunkloader.list.chunk.title", $params),
+            $this->translate($player, "commands.chunkloader.list.chunk.content", $params),
+            $buttons
+        ));
+        if($this->plugin->isFeedbackSound()){
+            FeedbackSounds::open()->send($player);
+        }
+    }
+
+    private function openUnregisterForm(Player $player, World $world, int $chunkX, int $chunkZ) : void{
+        $params = [$chunkX, $chunkZ, $world->getFolderName()];
+        $player->sendForm(BaseConfirmForm::create(
+            $this->translate($player, "commands.chunkloader.list.unregister.form.title"),
+            $this->translate($player, "commands.chunkloader.list.unregister.form.content", $params),
+            $this->translate($player, "commands.chunkloader.list.unregister.form.yes"),
+            $this->translate($player, "commands.chunkloader.list.unregister.form.no"),
+            onConfirm: function(Player $player) use ($world, $chunkX, $chunkZ, $params) : void{
+                //The world may have been unloaded while the form was open
+                if(!$world->isLoaded() || !$this->plugin->unregisterChunk($world, $chunkX, $chunkZ)){
+                    $player->sendMessage($this->translate($player, "commands.chunkloader.unregister.failure.notRegistered", $params));
+                    $this->playFeedback($player, false);
+                    return;
+                }
+
+                $player->sendMessage($this->translate($player, "commands.chunkloader.unregister.success", $params));
+                if($this->plugin->isFeedbackSound()){
+                    FeedbackSounds::dispose()->send($player);
+                }
+                $this->borderViewer->show($player, $world, [[$chunkX, $chunkZ]], false);
+            },
+            dangerous: true
+        ));
+        if($this->plugin->isFeedbackSound()){
+            FeedbackSounds::warn()->send($player);
+        }
+    }
+
+    /** Teleports the player to a spot to stand on near the center of the chunk, the nearest one to the player's height */
+    private function teleportToChunk(Player $player, World $world, int $chunkX, int $chunkZ) : void{
+        $x = ($chunkX << 4) + 8;
+        $z = ($chunkZ << 4) + 8;
+        $params = [$chunkX, $chunkZ, $world->getFolderName()];
+
+        $y = $world->isLoaded() && $world->isChunkLoaded($chunkX, $chunkZ)
+            ? $this->findStandingY($world, $x, $z, $player->getWorld() === $world ? $player->getPosition()->getFloorY() : $world->getSafeSpawn()->getFloorY())
+            : null;
+        if($y === null){
+            $player->sendMessage($this->translate($player, "commands.chunkloader.list.teleport.failure", $params));
+            $this->playFeedback($player, false);
+            return;
+        }
+
+        $player->teleport(new Position($x + 0.5, $y, $z + 0.5, $world));
+        $player->sendMessage($this->translate($player, "commands.chunkloader.list.teleport.success", $params));
+        $this->playFeedback($player, true);
+    }
+
+    /** The y of the free spot with a solid block under it that is nearest to $startY, null if the column has none */
+    private function findStandingY(World $world, int $x, int $z, int $startY) : ?int{
+        $minY = $world->getMinY() + 1;
+        $maxY = $world->getMaxY() - 2;
+        $startY = max($minY, min($maxY, $startY));
+        for($offset = 0; $offset <= $maxY - $minY; ++$offset){
+            foreach($offset === 0 ? [$startY] : [$startY - $offset, $startY + $offset] as $y){
+                if($y < $minY || $y > $maxY){
+                    continue;
+                }
+                if($world->getBlockAt($x, $y - 1, $z)->isSolid()
+                    && !$world->getBlockAt($x, $y, $z)->isSolid()
+                    && !$world->getBlockAt($x, $y + 1, $z)->isSolid()
+                ){
+                    return $y;
+                }
+            }
+        }
+        return null;
+    }
+
     /** @param array<int|string, mixed> $args */
     private function list(CommandSender $sender, array $args, Overload $overload) : bool{
         $world = $args["world"] ?? ($sender instanceof Player ? $sender->getWorld() : null);
@@ -273,6 +430,11 @@ final class ChunkLoaderCommand{
         $page = $args["page"] ?? 1;
         if(!$world instanceof World || !is_int($page)){
             return false;
+        }
+
+        if($sender instanceof Player){
+            $this->openListForm($sender, $world, $page);
+            return true;
         }
 
         $chunkHashes = $this->plugin->getByWorld($world);

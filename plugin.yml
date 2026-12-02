@@ -23,6 +23,9 @@ permissions:
   chunkloader.cmd.list:
     description: ChunkLoader command - list
     default: op
+  chunkloader.cmd.list.teleport:
+    description: ChunkLoader command - teleport to a chunk from the list form
+    default: op
   chunkloader.cmd.help:
     description: ChunkLoader command - help
     default: op
