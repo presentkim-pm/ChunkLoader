@@ -13,6 +13,11 @@ settings:
 # [bool]
 feedback-sound: true
 
+# Whether the result of register, unregister and clear is shown to a player as a toast in the top right corner of the screen
+# instead of the chat. A toast needs the toast resource pack that the server requires (force_resources: true), otherwise the action bar is used
+# [bool]
+toast: true
+
 command:
   # Name of main command
   # You can change this to be what you want

@@ -31,12 +31,14 @@ use kim\present\configreader\ConfigReader;
 use kim\present\libmultilingual\traits\MultilingualPluginTrait;
 use kim\present\utils\playsound\FeedbackPreferences;
 use kim\present\utils\playsound\FirstUseHints;
+use kim\present\utils\toast\ToastUtils;
 use pocketmine\event\Listener;
 use pocketmine\event\player\PlayerQuitEvent;
 use pocketmine\event\world\WorldLoadEvent;
 use pocketmine\event\world\WorldUnloadEvent;
 use pocketmine\player\Player;
 use pocketmine\plugin\PluginBase;
+use pocketmine\scheduler\ClosureTask;
 use pocketmine\world\ChunkLoader as PMChunkLoader;
 use pocketmine\world\ChunkTicker;
 use pocketmine\world\World;
@@ -68,6 +70,7 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
 
     private ChunkBorderViewer $borderViewer;
     private bool $feedbackSound = true;
+    private bool $toast = true;
     private ChunkTicker $ticker;
     private bool $tickChunks = false;
 
@@ -88,6 +91,10 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
         $config = ConfigReader::fromConfig($this->getConfig());
         $this->tickChunks = $config->section("settings")->bool("tick-chunks", false);
         $this->feedbackSound = $config->bool("feedback-sound", true);
+        $this->toast = $config->bool("toast", true);
+        if($this->toast){
+            ToastUtils::register($this);
+        }
 
         //Register main command with subcommands
         $this->borderViewer = new ChunkBorderViewer($this);
@@ -261,8 +268,17 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
      *
      * @param string $id         unique id of the hint in this plugin
      * @param string $messageKey locale key of the message
+     * @param int    $delay      ticks to wait, for the hint not to replace a toast that is shown on the action bar
      */
-    public function showFirstUseHint(Player $player, string $id, string $messageKey) : void{
+    public function showFirstUseHint(Player $player, string $id, string $messageKey, int $delay = 0) : void{
+        if($delay > 0){
+            $this->getScheduler()->scheduleDelayedTask(new ClosureTask(function() use ($player, $id, $messageKey) : void{
+                if($player->isOnline()){
+                    $this->showFirstUseHint($player, $id, $messageKey);
+                }
+            }), $delay);
+            return;
+        }
         try{
             if(!FirstUseHints::once($player, "chunkloader." . $id)){
                 return;
@@ -276,5 +292,10 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
 
     public function isFeedbackSound() : bool{
         return $this->feedbackSound;
+    }
+
+    /** Whether the result of a command is shown to a player as a toast (`toast` of the config) */
+    public function isToastEnabled() : bool{
+        return $this->toast;
     }
 }

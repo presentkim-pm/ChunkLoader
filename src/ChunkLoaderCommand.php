@@ -40,6 +40,7 @@ use kim\present\lib\command\translator\ClosureMessageTranslator;
 use kim\present\utils\closureform\BaseConfirmForm;
 use kim\present\utils\closureform\BaseSelectForm;
 use kim\present\utils\playsound\FeedbackSounds;
+use kim\present\utils\toast\Toast;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;
 use pocketmine\world\Position;
@@ -62,6 +63,10 @@ final class ChunkLoaderCommand{
     private const MAX_COORDINATE = 16777216;
 
     private const CONFIRM = "confirm";
+
+    private const ICON_REGISTER = "textures/items/ender_eye";
+    private const ICON_UNREGISTER = "textures/items/ender_pearl";
+    private const ICON_CLEAR = "textures/items/bucket_empty";
 
     /** Permission to teleport to a chunk from the form of `list` */
     public const PERMISSION_TELEPORT = "chunkloader.cmd.list.teleport";
@@ -207,11 +212,11 @@ final class ChunkLoaderCommand{
             return true;
         }
 
-        $sender->sendMessage($this->translate($sender, "commands.chunkloader.$key.success", $params));
+        $this->sendSuccess($sender, $key, $params, $register ? self::ICON_REGISTER : self::ICON_UNREGISTER);
         $this->playFeedback($sender, true);
         if($sender instanceof Player){
             $this->borderViewer->show($sender, $world, [[$chunkX, $chunkZ]], $register);
-            $this->plugin->showFirstUseHint($sender, "border", "commands.chunkloader.hint.border");
+            $this->plugin->showFirstUseHint($sender, "border", "commands.chunkloader.hint.border", $this->hintDelay());
         }
         return true;
     }
@@ -273,7 +278,7 @@ final class ChunkLoaderCommand{
             $this->sendEmptyWorld($sender, $world);
             return;
         }
-        $sender->sendMessage($this->translate($sender, "commands.chunkloader.clear.success", [$count, $world->getFolderName()]));
+        $this->sendSuccess($sender, "clear", [$count, $world->getFolderName()], self::ICON_CLEAR);
         if($sender instanceof Player && $this->plugin->isFeedbackSound()){
             FeedbackSounds::dispose()->send($sender);
         }
@@ -380,7 +385,7 @@ final class ChunkLoaderCommand{
                     return;
                 }
 
-                $player->sendMessage($this->translate($player, "commands.chunkloader.unregister.success", $params));
+                $this->sendSuccess($player, self::UNREGISTER, $params, self::ICON_UNREGISTER);
                 if($this->plugin->isFeedbackSound()){
                     FeedbackSounds::dispose()->send($player);
                 }
@@ -503,6 +508,26 @@ final class ChunkLoaderCommand{
         $sender->sendMessage($this->translate($sender, "commands.chunkloader.show.success", [count($chunks), $radius]));
         $this->playFeedback($sender, true);
         return true;
+    }
+
+    /**
+     * Tells the success of register, unregister or clear: as a toast (the title of it and the message of the chat) to a
+     * player when `toast` is on in the config, as the chat message otherwise and to the console
+     *
+     * @param array<int|string, string|int> $params
+     */
+    private function sendSuccess(CommandSender $sender, string $key, array $params, string $icon) : void{
+        $message = $this->translate($sender, "commands.chunkloader.$key.success", $params);
+        if($sender instanceof Player && $this->plugin->isToastEnabled()){
+            Toast::send($sender, $this->translate($sender, "commands.chunkloader.toast.$key"), $message, $icon);
+            return;
+        }
+        $sender->sendMessage($message);
+    }
+
+    /** Ticks for the first-use hint to wait when a toast is shown on the action bar, as the hint would replace it */
+    private function hintDelay() : int{
+        return $this->plugin->isToastEnabled() && !Toast::isToastEnabled() ? 70 : 0;
     }
 
     /** Plays the sound of the result to the player, if `feedback-sound` is on */
