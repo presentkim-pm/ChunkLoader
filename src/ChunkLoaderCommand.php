@@ -36,7 +36,7 @@ use kim\present\lib\command\parameter\additions\ConstParameter;
 use kim\present\lib\command\parameter\additions\WorldParameter;
 use kim\present\lib\command\parameter\defaults\IntegerParameter;
 use kim\present\lib\command\translator\ClosureMessageTranslator;
-use kim\present\utils\closureform\BaseSelectForm;
+use kim\present\utils\closureform\BaseConfirmForm;
 use kim\present\utils\playsound\FeedbackSounds;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;
@@ -222,21 +222,21 @@ final class ChunkLoaderCommand{
 
     private function openClearForm(Player $player, World $world, int $count) : void{
         $params = [$count, $world->getFolderName()];
-        $player->sendForm(new BaseSelectForm(
+        $player->sendForm(BaseConfirmForm::create(
             $this->translate($player, "commands.chunkloader.clear.form.title"),
             $this->translate($player, "commands.chunkloader.clear.form.content", $params),
-            [
-                $this->translate($player, "commands.chunkloader.clear.form.yes") => function(Player $player) use ($world) : void{
-                    //The world may have been unloaded or changed while the form was open
-                    if($world->isLoaded()){
-                        $this->clearWorld($player, $world);
-                    }
-                },
-                $this->translate($player, "commands.chunkloader.clear.form.no") => static function(Player $player) : void{}
-            ]
+            $this->translate($player, "commands.chunkloader.clear.form.yes"),
+            $this->translate($player, "commands.chunkloader.clear.form.no"),
+            onConfirm: function(Player $player) use ($world) : void{
+                //The world may have been unloaded or changed while the form was open
+                if($world->isLoaded()){
+                    $this->clearWorld($player, $world);
+                }
+            },
+            dangerous: true
         ));
         if($this->plugin->isFeedbackSound()){
-            FeedbackSounds::open()->send($player);
+            FeedbackSounds::warn()->send($player);
         }
     }
 
@@ -247,7 +247,9 @@ final class ChunkLoaderCommand{
             return;
         }
         $sender->sendMessage($this->translate($sender, "commands.chunkloader.clear.success", [$count, $world->getFolderName()]));
-        $this->playFeedback($sender, true);
+        if($sender instanceof Player && $this->plugin->isFeedbackSound()){
+            FeedbackSounds::dispose()->send($sender);
+        }
     }
 
     private function sendEmptyWorld(CommandSender $sender, World $world) : void{
