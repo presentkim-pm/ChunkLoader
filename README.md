@@ -31,14 +31,18 @@
     `ChunkLoader` API.
   - The registered chunk list is saved as `chunkloads.json` in each world folder.
 - **Features**
-  - `/chunkloader` with `Register`, `Unregister`, `Clear` and `List` subcommands, autocompleted by the client
+  - `/chunkloader` with `Register`, `Unregister`, `Clear`, `List`, `Show` and `Help` subcommands, autocompleted by the client
     ([libcommand](https://github.com/presentkim-pm/libcommand)).
   - The name and aliases of the command and of every subcommand are configurable.
   - Per-player messages (`eng`, `kor`, [libmultilingual](https://github.com/presentkim-pm/libmultilingual)); the
     command description is translated for each player too.
-  - The chunk border is shown for 5 seconds after you register or unregister a chunk, and sounds tell the result
-    (can be turned off with `feedback-sound`).
-  - `Clear` asks for a confirmation (a form for players, `confirm` for the console).
+  - The chunk border is shown for 5 seconds after you register (green) or unregister (red) a chunk, and sounds tell the
+    result (`feedback-sound` turns them off for the server, and each player can use `/feedbacksound`).
+  - `List` is a form for players: pick a chunk to teleport to it or unregister it (after a confirmation). The console
+    gets the chat list.
+  - `Show` draws the registered chunks around you for 5 seconds.
+  - `Clear` asks for a confirmation (a red confirm form for players, `confirm` for the console).
+  - A one-time action bar hint is shown the first time a player draws a border or opens the list.
   - Optional: also tick the registered chunks (`settings.tick-chunks`).
 
 ---
@@ -63,7 +67,7 @@
 
 ### Command
 
-Main command: `/chunkloader <Register | Unregister | Clear | List>` (aliases `cl`, `chunkload`)
+Main command: `/chunkloader <Register | Unregister | Clear | List | Show | Help>` (aliases `cl`, `chunkload`)
 
 | subcommand | aliases       | arguments                                      | description                           |
 |:-----------|:--------------|:-----------------------------------------------|:--------------------------------------|
@@ -71,10 +75,17 @@ Main command: `/chunkloader <Register | Unregister | Clear | List>` (aliases `cl
 | Unregister | `u`, `remove` | \[x\] \[z\] \[world\]                          | Unregister chunk from chunk loader    |
 | Clear      | `c`           | \[world\] \[confirm\]                          | Unregister all chunks of the world    |
 | List       | `l`           | \[world\] \[page\]                             | See chunk loader list of world        |
+| Show       | `s`           | \[radius\]                                     | Show the registered chunks around you |
+| Help       | `h`           |                                                | List the subcommands you can use      |
 
 - `x` and `z` are chunk coordinates (integers). The omitted arguments are taken from your position and world; the
   console must give them all (`world` is a loaded world name).
 - After `Register` / `Unregister` the border of the chunk is shown to you for 5 seconds, and a sound tells if it worked.
+- The border is drawn with colored glass along the edge of the chunk (at your height) and as pillars at its corners.
+  The real blocks are kept, only your client shows the glass. A chunk that is not loaded is skipped.
+- `List` opens a form for a player (20 chunks per page, the nearest first, with previous / next buttons); the buttons
+  of a chunk are teleport (needs `chunkloader.cmd.list.teleport`), unregister and cancel.
+- `Show [radius]` draws the registered chunks within `radius` chunks (0 to 2, default 1) of you in green.
 - `Clear` asks for a confirmation. A player gets a form ("Unregister all N chunks of world?"). From the console, run
   `/chunkloader clear <world> confirm`; without `confirm` it only tells how many chunks would be unregistered.
 
@@ -87,6 +98,9 @@ Main command: `/chunkloader <Register | Unregister | Clear | List>` (aliases `cl
 | `chunkloader.cmd.unregister` | OP      | unregister subcommand |
 | `chunkloader.cmd.clear`      | OP      | clear subcommand      |
 | `chunkloader.cmd.list`       | OP      | list subcommand       |
+| `chunkloader.cmd.list.teleport` | OP   | teleport button of the list form |
+| `chunkloader.cmd.show`       | OP      | show subcommand       |
+| `chunkloader.cmd.help`       | OP      | help subcommand       |
 
 ### Configuration
 
@@ -99,7 +113,7 @@ Main command: `/chunkloader <Register | Unregister | Clear | List>` (aliases `cl
 | `feedback-sound`         | `true`                                          | play a sound to the player when a command succeeds or fails |
 | `command.name`           | `chunkloader`                                   | name of the main command                            |
 | `command.aliases`        | `["cl", "chunkload"]`                           | aliases of the main command                         |
-| `command.children.<sub>` | `name` / `aliases` of `register`, `unregister`, `clear`, `list` | name and aliases of the subcommands |
+| `command.children.<sub>` | `name` / `aliases` of `register`, `unregister`, `clear`, `list`, `show`, `help` | name and aliases of the subcommands |
 
 #### Upgrading from 4.0.x
 
