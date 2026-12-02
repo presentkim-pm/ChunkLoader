@@ -30,10 +30,12 @@ namespace blugin\chunkloader;
 use kim\present\configreader\ConfigReader;
 use kim\present\libmultilingual\traits\MultilingualPluginTrait;
 use kim\present\utils\playsound\FeedbackPreferences;
+use kim\present\utils\playsound\FirstUseHints;
 use pocketmine\event\Listener;
 use pocketmine\event\player\PlayerQuitEvent;
 use pocketmine\event\world\WorldLoadEvent;
 use pocketmine\event\world\WorldUnloadEvent;
+use pocketmine\player\Player;
 use pocketmine\plugin\PluginBase;
 use pocketmine\world\ChunkLoader as PMChunkLoader;
 use pocketmine\world\ChunkTicker;
@@ -252,6 +254,24 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
     private function release(World $world, int $chunkX, int $chunkZ) : void{
         $world->unregisterChunkLoader($this, $chunkX, $chunkZ);
         $world->unregisterTickingChunk($this->ticker, $chunkX, $chunkZ);
+    }
+
+    /**
+     * Shows the action bar hint to the player the first time only.
+     *
+     * @param string $id         unique id of the hint in this plugin
+     * @param string $messageKey locale key of the message
+     */
+    public function showFirstUseHint(Player $player, string $id, string $messageKey) : void{
+        try{
+            if(!FirstUseHints::once($player, "chunkloader." . $id)){
+                return;
+            }
+        }catch(\RuntimeException $e){
+            $this->getLogger()->warning("Could not record the hint '$id': " . $e->getMessage());
+            return;
+        }
+        $player->sendActionBarMessage($this->translate($messageKey, [], $player));
     }
 
     public function isFeedbackSound() : bool{

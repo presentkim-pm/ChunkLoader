@@ -211,6 +211,7 @@ final class ChunkLoaderCommand{
         $this->playFeedback($sender, true);
         if($sender instanceof Player){
             $this->borderViewer->show($sender, $world, [[$chunkX, $chunkZ]], $register);
+            $this->plugin->showFirstUseHint($sender, "border", "commands.chunkloader.hint.border");
         }
         return true;
     }
@@ -320,6 +321,7 @@ final class ChunkLoaderCommand{
                 fn(Player $player) => $this->openListForm($player, $world, $page + 1);
         }
 
+        $this->plugin->showFirstUseHint($player, "list", "commands.chunkloader.hint.list");
         $player->sendForm(new BaseSelectForm(
             $this->translate($player, "commands.chunkloader.list.form.title"),
             $this->translate($player, "commands.chunkloader.list.form.content", [
