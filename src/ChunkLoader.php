@@ -29,6 +29,7 @@ namespace blugin\chunkloader;
 
 use kim\present\configreader\ConfigReader;
 use kim\present\libmultilingual\traits\MultilingualPluginTrait;
+use kim\present\utils\playsound\FeedbackPreferences;
 use pocketmine\event\Listener;
 use pocketmine\event\player\PlayerQuitEvent;
 use pocketmine\event\world\WorldLoadEvent;
@@ -93,6 +94,7 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
             ChunkLoaderCommand::fromConfig($this, $this->borderViewer, $config)
         );
         $config->logWarnings($this->getLogger());
+        FeedbackPreferences::registerCommand($this);
 
         //Load chunk loader data of all world
         foreach($this->getServer()->getWorldManager()->getWorlds() as $world){
