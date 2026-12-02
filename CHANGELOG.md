@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.3.0 (2026-12-02)
+
+### ✨ Features
+- The result of `register`, `unregister` (also from the list) and `clear` is shown to a player as a toast in the top right
+  corner of the screen with [toast-utils](https://github.com/presentkim-pm/toast-utils) 1.0, instead of the chat message. A
+  server that does not require the toast pack shows it on the action bar, and the first-use hint waits until it is gone.
+  Errors, the list and the console output stay in the chat.
+- `toast` in `config.yml` (default `true`): `false` keeps the chat messages as before. A `config.yml` without the key uses `true`.
+
 ## 4.2.0 (2026-12-02)
 
 ### ✨ Features
