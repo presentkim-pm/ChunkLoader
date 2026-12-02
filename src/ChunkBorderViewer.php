@@ -25,55 +25,100 @@
 
 declare(strict_types=1);
 
+
+
 namespace blugin\chunkloader;
 
-use kim\present\utils\selectionvisualize\Selection;
+use kim\present\utils\selectionvisualize\BlockPreview;
+use kim\present\utils\selectionvisualize\PreviewEntry;
+use pocketmine\block\utils\DyeColor;
+use pocketmine\block\VanillaBlocks;
 use pocketmine\math\Vector3;
 use pocketmine\player\Player;
 use pocketmine\scheduler\ClosureTask;
+use pocketmine\world\Position;
 use pocketmine\world\World;
 use WeakMap;
 
 /**
- * Shows the border of a chunk to a player for a few seconds, using a client side structure block.
+ * Shows the borders of chunks to a player for a few seconds with colored glass: green for registered chunks and red
+ * for unregistered ones.
  *
- * The box is {@see self::HEIGHT} blocks tall around the player's height, because the client does not draw very large
- * structure boxes.
+ * The glass is sent on the liquid layer of the blocks around the player's height, and the real block is sent on the
+ * normal layer, so no block disappears from the client. A chunk border is drawn along its edge and as a pillar at its
+ * four corners.
  */
 final class ChunkBorderViewer{
     /** How long the border is shown, in ticks */
     public const DURATION = 100;
-    private const BELOW = 8;
-    private const HEIGHT = 32;
+    /** How far from the player's height a free block is searched for the edge of the chunk */
+    private const SEARCH = 6;
+    private const PILLAR_BELOW = 3;
+    private const PILLAR_ABOVE = 12;
 
-    /** @var WeakMap<Player, array{Selection, int}> the shown selection and the id of its show call */
+    private readonly BlockPreview $preview;
+
+    /** @var WeakMap<Player, int> the id of the last show call of the player */
     private WeakMap $shown;
 
     private int $showCount = 0;
 
     public function __construct(private readonly ChunkLoader $plugin){
+        $this->preview = new BlockPreview($plugin);
         $this->shown = new WeakMap();
     }
 
-    /** Shows the chunk border, it is removed after {@see self::DURATION} ticks or when another one is shown */
-    public function show(Player $player, World $world, int $chunkX, int $chunkZ) : void{
+    /**
+     * Shows the borders of the chunks, they are removed after {@see self::DURATION} ticks or when others are shown.
+     *
+     * @param array<int, array{int, int}> $chunks     chunk coordinates [chunkX, chunkZ]
+     * @param bool                        $registered true to draw them in green (registered), false in red (unregistered)
+     */
+    public function show(Player $player, World $world, array $chunks, bool $registered) : void{
         if($player->getWorld() !== $world){
             return;
         }
 
-        $this->hide($player);
-        $minY = max($world->getMinY(), $player->getPosition()->getFloorY() - self::BELOW);
-        $maxY = min($world->getMaxY() - 1, $minY + self::HEIGHT - 1);
-        $selection = new Selection(
-            new Vector3($chunkX << 4, $minY, $chunkZ << 4),
-            new Vector3(($chunkX << 4) + 15, $maxY, ($chunkZ << 4) + 15)
-        );
-        $selection->sendTo($player);
+        $glass = VanillaBlocks::STAINED_GLASS()->setColor($registered ? DyeColor::LIME() : DyeColor::RED());
+        $playerY = $player->getPosition()->getFloorY();
+
+        /** @var array<int, PreviewEntry> $entries block hash => entry, so a block is previewed once */
+        $entries = [];
+        $add = static function(int $x, int $y, int $z) use ($world, $glass, &$entries) : void{
+            $hash = World::blockHash($x, $y, $z);
+            if(!isset($entries[$hash])){
+                $entries[$hash] = new PreviewEntry(new Position($x, $y, $z, $world), $world->getBlockAt($x, $y, $z), $glass);
+            }
+        };
+        foreach($chunks as [$chunkX, $chunkZ]){
+            //An unloaded chunk would have to be loaded to read its blocks
+            if(!$world->isChunkLoaded($chunkX, $chunkZ)){
+                continue;
+            }
+
+            foreach(self::getEdgeColumns($chunkX, $chunkZ) as [$x, $z]){
+                $y = $this->findY($world, $x, $z, $playerY);
+                if($y !== null){
+                    $add($x, $y, $z);
+                }
+            }
+            foreach(self::getCornerColumns($chunkX, $chunkZ) as [$x, $z]){
+                $minY = max($world->getMinY(), $playerY - self::PILLAR_BELOW);
+                $maxY = min($world->getMaxY() - 1, $playerY + self::PILLAR_ABOVE);
+                for($y = $minY; $y <= $maxY; ++$y){
+                    if(!$world->getBlockAt($x, $y, $z)->isSolid()){
+                        $add($x, $y, $z);
+                    }
+                }
+            }
+        }
+
+        $this->preview->show($player, ...array_values($entries));
 
         $id = ++$this->showCount;
-        $this->shown[$player] = [$selection, $id];
+        $this->shown[$player] = $id;
         $this->plugin->getScheduler()->scheduleDelayedTask(new ClosureTask(function() use ($player, $id) : void{
-            if(($this->shown[$player][1] ?? null) === $id){
+            if(($this->shown[$player] ?? null) === $id){
                 $this->hide($player);
             }
         }), self::DURATION);
@@ -81,16 +126,56 @@ final class ChunkBorderViewer{
 
     /** Removes the border shown to the player, if any */
     public function hide(Player $player) : void{
-        if(!isset($this->shown[$player])){
-            return;
-        }
-        $this->shown[$player][0]->restoreFrom($player);
+        unset($this->shown[$player]);
+        $this->preview->clear($player);
+    }
+
+    /** Forgets the player when the player left */
+    public function release(Player $player) : void{
         unset($this->shown[$player]);
     }
 
-    /** Forgets the player without sending packets, when the player left */
-    public function release(Player $player) : void{
-        unset($this->shown[$player]);
-        Selection::releaseAll($player);
+    /** The y of the free block nearest to the player's height in the column, null if there is none close enough */
+    private function findY(World $world, int $x, int $z, int $playerY) : ?int{
+        for($offset = 0; $offset <= self::SEARCH; ++$offset){
+            foreach($offset === 0 ? [0] : [$offset, -$offset] as $delta){
+                $y = $playerY + $delta;
+                if($y >= $world->getMinY() && $y < $world->getMaxY() && !$world->getBlockAt($x, $y, $z)->isSolid()){
+                    return $y;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The 60 block columns along the edge of the chunk.
+     *
+     * @return array<int, array{int, int}> [x, z]
+     */
+    public static function getEdgeColumns(int $chunkX, int $chunkZ) : array{
+        $minX = $chunkX << 4;
+        $minZ = $chunkZ << 4;
+        $columns = [];
+        for($i = 0; $i < 16; ++$i){
+            $columns[] = [$minX + $i, $minZ];
+            $columns[] = [$minX + $i, $minZ + 15];
+            if($i > 0 && $i < 15){
+                $columns[] = [$minX, $minZ + $i];
+                $columns[] = [$minX + 15, $minZ + $i];
+            }
+        }
+        return $columns;
+    }
+
+    /**
+     * The 4 block columns at the corners of the chunk.
+     *
+     * @return array<int, array{int, int}> [x, z]
+     */
+    public static function getCornerColumns(int $chunkX, int $chunkZ) : array{
+        $minX = $chunkX << 4;
+        $minZ = $chunkZ << 4;
+        return [[$minX, $minZ], [$minX + 15, $minZ], [$minX, $minZ + 15], [$minX + 15, $minZ + 15]];
     }
 }

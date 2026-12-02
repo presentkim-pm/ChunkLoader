@@ -184,7 +184,7 @@ final class ChunkLoaderCommand{
         $sender->sendMessage($this->translate($sender, "commands.chunkloader.$key.success", $params));
         $this->playFeedback($sender, true);
         if($sender instanceof Player){
-            $this->borderViewer->show($sender, $world, $chunkX, $chunkZ);
+            $this->borderViewer->show($sender, $world, [[$chunkX, $chunkZ]], $register);
         }
         return true;
     }
