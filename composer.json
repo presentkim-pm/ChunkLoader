@@ -5,11 +5,11 @@
   "license": "LGPL-3.0-or-later",
   "require": {
     "php": "^8.4",
-    "presentkim/closure-form-utils": "^2.0",
+    "presentkim/closure-form-utils": "^2.1",
     "presentkim/config-reader": "^1.0",
-    "presentkim/libcommand": "^3.1",
+    "presentkim/libcommand": "^3.2",
     "presentkim/libmultilingual": "^2.1",
-    "presentkim/play-sound-utils": "^4.1",
+    "presentkim/play-sound-utils": "^4.2",
     "presentkim/selection-visualize-utils": "^2.0"
   },
   "require-dev": {
