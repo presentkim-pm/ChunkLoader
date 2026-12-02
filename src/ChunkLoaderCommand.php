@@ -52,17 +52,22 @@ final class ChunkLoaderCommand{
     public const UNREGISTER = "unregister";
     public const CLEAR = "clear";
     public const LIST = "list";
+    public const HELP = "help";
 
     /** Chunk coordinate limit, far beyond what a world can hold */
     private const MAX_COORDINATE = 16777216;
 
     private const CONFIRM = "confirm";
 
+    /** Translation key of the name that the usage shows for a world */
+    private const WORLD_DISPLAY_NAME = "commands.chunkloader.parameter.world";
+
     private const DEFAULT_ALIASES = [
         self::REGISTER => ["r", "add"],
         self::UNREGISTER => ["u", "remove"],
         self::CLEAR => ["c"],
-        self::LIST => ["l"]
+        self::LIST => ["l"],
+        self::HELP => ["h"]
     ];
 
     private function __construct(
@@ -83,16 +88,17 @@ final class ChunkLoaderCommand{
         $command->addOverload($self->createChunkOverload($command, self::UNREGISTER, false));
         $command->addOverload(
             (new NamedOverload($command, self::CLEAR))
-                ->addParameter((new WorldParameter("world", true))->setExact(false))
+                ->addParameter((new WorldParameter("world", true))->setExact(false)->setDisplayName(self::WORLD_DISPLAY_NAME))
                 ->addParameter((new ConstParameter(self::CONFIRM))->setOptional(true))
                 ->setHandler($self->clear(...))
         );
         $command->addOverload(
             (new NamedOverload($command, self::LIST))
-                ->addParameter((new WorldParameter("world", true))->setExact(false))
+                ->addParameter((new WorldParameter("world", true))->setExact(false)->setDisplayName(self::WORLD_DISPLAY_NAME))
                 ->addParameter((new IntegerParameter("page", true))->setMin(1)->setDefault(1))
                 ->setHandler($self->list(...))
         );
+        $command->enableHelp();
         return $command;
     }
 
@@ -137,7 +143,7 @@ final class ChunkLoaderCommand{
         return (new NamedOverload($command, $key))
             ->addParameter($this->createCoordinate("x"))
             ->addParameter($this->createCoordinate("z"))
-            ->addParameter((new WorldParameter("world", true))->setExact(false))
+            ->addParameter((new WorldParameter("world", true))->setExact(false)->setDisplayName(self::WORLD_DISPLAY_NAME))
             ->setHandler(fn(CommandSender $sender, array $args, Overload $overload) : bool => $this->changeChunk($sender, $args, $overload, $register));
     }
 

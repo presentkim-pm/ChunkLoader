@@ -23,4 +23,7 @@ permissions:
   chunkloader.cmd.list:
     description: ChunkLoader command - list
     default: op
+  chunkloader.cmd.help:
+    description: ChunkLoader command - help
+    default: op
 ...
