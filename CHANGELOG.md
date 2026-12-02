@@ -1,10 +1,27 @@
 # Changelog
 
-## Unreleased
+## 4.2.0 (2026-12-02)
 
-### ♻️ Changes
+### ✨ Features
+- `/chunkloader list` is a form for players, the nearest chunks first with previous / next page buttons. Pick a chunk to
+  teleport to it (new permission `chunkloader.cmd.list.teleport`, default OP), unregister it (after a confirmation form)
+  or cancel. The console keeps the chat list.
+- `/chunkloader show [radius]` draws the registered chunks within `radius` chunks (0 to 2, default 1) around the player
+  for 5 seconds (new permission `chunkloader.cmd.show`, default OP).
+- `/chunkloader help` lists the subcommands the sender can use (new permission `chunkloader.cmd.help`, default OP), and the
+  subcommand descriptions are translated (`libcommand` `3.2`).
+- Players can turn the feedback sounds off or down with `/feedbacksound` (registered by `play-sound-utils` `4.2`).
+- A one-time action bar hint is shown the first time a player draws a border or opens the list.
+
+### 🔄 Changes
+- The chunk border is drawn with colored glass (`BlockPreview` of selection-visualize-utils) instead of a structure block
+  box: green after registering and red after unregistering. The real blocks are kept.
+- The confirmation of `clear` is a dangerous `BaseConfirmForm` (red confirm button) that plays the warn sound when it opens
+  and the dispose sound when the chunks are cleared.
+- The world parameters have a display name in the usage, and a wrong argument is pointed out in the usage message.
 - Config values are read with [presentkim/config-reader](https://github.com/presentkim-pm/config-reader): invalid values now
   log a warning with the full key and fall back to the default. A single string is accepted as a one-item `aliases` list.
+- Requires `presentkim/libcommand` `^3.2`, `play-sound-utils` `^4.2` and `closure-form-utils` `^2.1`.
 
 ## 4.1.0 (2026-12-01)
 
