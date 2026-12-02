@@ -43,6 +43,7 @@
   - `Show` draws the registered chunks around you for 5 seconds.
   - `Clear` asks for a confirmation (a red confirm form for players, `confirm` for the console).
   - A one-time action bar hint is shown the first time a player draws a border or opens the list.
+  - The result of `Register`, `Unregister` and `Clear` is a toast in the top right corner of the screen (`toast` in `config.yml`).
   - Optional: also tick the registered chunks (`settings.tick-chunks`).
 
 ---
@@ -111,6 +112,7 @@ Main command: `/chunkloader <Register | Unregister | Clear | List | Show | Help>
 |:-------------------------|:------------------------------------------------|:----------------------------------------------------|
 | `settings.tick-chunks`   | `false`                                         | tick the registered chunks too (needs the 8 neighbour chunks to be loaded) |
 | `feedback-sound`         | `true`                                          | play a sound to the player when a command succeeds or fails |
+| `toast`                  | `true`                                          | show the result of `register`, `unregister` and `clear` to a player as a toast in the top right corner of the screen instead of the chat ([toast-utils](https://github.com/presentkim-pm/toast-utils)) |
 | `command.name`           | `chunkloader`                                   | name of the main command                            |
 | `command.aliases`        | `["cl", "chunkload"]`                           | aliases of the main command                         |
 | `command.children.<sub>` | `name` / `aliases` of `register`, `unregister`, `clear`, `list`, `show`, `help` | name and aliases of the subcommands |
@@ -118,7 +120,9 @@ Main command: `/chunkloader <Register | Unregister | Clear | List | Show | Help>
 #### Upgrading from 4.0.x
 
 - The `lang/` folder of the data folder is not used any more, and `settings.language` is ignored.
-- Your `config.yml` keeps working; add `feedback-sound: true` to it to see (or turn off) the new option.
+- Your `config.yml` keeps working; add `feedback-sound: true` and `toast: true` to it to see (or turn off) the new options.
+- A toast needs the toast resource pack, which a server that requires its resource packs (`force_resources: true`) sends to everyone;
+  otherwise the result is shown on the action bar. Errors and the list stay in the chat, and the console keeps the chat messages.
 
 ---
 
