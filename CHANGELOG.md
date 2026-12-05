@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### 🐛 Fixes
+- A phar built without the toast pack of toast-utils still enables, with a warning, and shows the results on the action
+  bar.
+- The phar includes the toast resource pack of toast-utils again (fixed in the plugin builder), so the results are shown
+  as toasts instead of falling back to the action bar.
+
 ## 4.3.0 (2026-12-02)
 
 ### ✨ Features

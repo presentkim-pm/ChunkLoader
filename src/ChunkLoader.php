@@ -38,6 +38,7 @@ use pocketmine\event\world\WorldLoadEvent;
 use pocketmine\event\world\WorldUnloadEvent;
 use pocketmine\player\Player;
 use pocketmine\plugin\PluginBase;
+use pocketmine\resourcepacks\ResourcePackException;
 use pocketmine\scheduler\ClosureTask;
 use pocketmine\world\ChunkLoader as PMChunkLoader;
 use pocketmine\world\ChunkTicker;
@@ -93,7 +94,12 @@ final class ChunkLoader extends PluginBase implements PMChunkLoader, Listener{
         $this->feedbackSound = $config->bool("feedback-sound", true);
         $this->toast = $config->bool("toast", true);
         if($this->toast){
-            ToastUtils::register($this);
+            try{
+                ToastUtils::register($this);
+            }catch(ResourcePackException $e){
+                // The phar was built without the pack of toast-utils: the results are shown on the action bar instead
+                $this->getLogger()->warning("Could not register the toast resource pack, toasts fall back to the action bar: " . $e->getMessage());
+            }
         }
 
         //Register main command with subcommands
