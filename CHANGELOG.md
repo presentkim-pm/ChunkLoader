@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.3.1 (2026-12-05)
 
 ### 🐛 Fixes
 - A phar built without the toast pack of toast-utils still enables, with a warning, and shows the results on the action
